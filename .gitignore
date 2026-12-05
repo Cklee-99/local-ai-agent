@@ -1,0 +1,42 @@
+# =====================================================================
+# local-ai-agent Git 忽略規則
+# 原則：排除秘密、模型權重、快取與執行期產物，不排除任何第一方程式碼或文件。
+# =====================================================================
+
+# 秘密與本機設定
+.env
+*.key
+*.pem
+secrets/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 模型與執行期產物（保留 .gitkeep 維持空目錄結構）
+ollama_models/
+web/cache/*
+web/logs/*
+!web/cache/.gitkeep
+!web/logs/.gitkeep
+
+debate/runs/*
+!debate/runs/.gitkeep
+
+proposals/pending/*
+!proposals/pending/.gitkeep
+proposals/approved/*
+!proposals/approved/.gitkeep
+proposals/rejected/*
+!proposals/rejected/.gitkeep
+
+# 本機測試與暫存檔
+test_req.json
+
+# 編輯器與作業系統
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

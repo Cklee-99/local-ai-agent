@@ -1,0 +1,237 @@
+{
+  "name": "local-ai-agent｜任務分流與五人法庭（Layer 1／3.5）",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "b1a2c3d4-0001-4000-8000-000000000001",
+      "name": "手動觸發",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-260, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1a2c3d4-0002-4000-8000-000000000002",
+              "name": "task",
+              "value": "請比較 7B 與 14B 量化模型在本地端推論時的取捨，並提出建議方案",
+              "type": "string"
+            },
+            {
+              "id": "b1a2c3d4-0003-4000-8000-000000000003",
+              "name": "goal",
+              "value": "模型選型評估",
+              "type": "string"
+            },
+            {
+              "id": "b1a2c3d4-0004-4000-8000-000000000004",
+              "name": "extra_info",
+              "value": "WEB_SEARCH_MODE=OFF（純離線測試）",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1a2c3d4-0005-4000-8000-000000000005",
+      "name": "設定任務內容",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-40, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://orchestrator:8091/process",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ task: $json.task, goal: $json.goal, extra_info: $json.extra_info }) }}",
+        "options": {
+          "timeout": 900000
+        }
+      },
+      "id": "b1a2c3d4-0006-4000-8000-000000000006",
+      "name": "呼叫總機 /process",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [180, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b1a2c3d4-0007-4000-8000-000000000007",
+              "leftValue": "={{ $json.route }}",
+              "rightValue": "COURT",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1a2c3d4-0008-4000-8000-000000000008",
+      "name": "是否進入五人法庭",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1a2c3d4-0009-4000-8000-000000000009",
+              "name": "route",
+              "value": "={{ $json.route }}",
+              "type": "string"
+            },
+            {
+              "id": "b1a2c3d4-000a-4000-8000-00000000000a",
+              "name": "case_id",
+              "value": "={{ $json.case_id }}",
+              "type": "string"
+            },
+            {
+              "id": "b1a2c3d4-000b-4000-8000-00000000000b",
+              "name": "verdict",
+              "value": "={{ $json.verdict }}",
+              "type": "string"
+            },
+            {
+              "id": "b1a2c3d4-000c-4000-8000-00000000000c",
+              "name": "run_path",
+              "value": "={{ $json.run_path }}",
+              "type": "string"
+            },
+            {
+              "id": "b1a2c3d4-000d-4000-8000-00000000000d",
+              "name": "備註",
+              "value": "判決僅為建議，須人工審核（Human Approval gate）；案件紀錄請至 debate/runs/ 檢視。",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1a2c3d4-000e-4000-8000-00000000000e",
+      "name": "法庭結果摘要（待人工審核）",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [700, 180]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1a2c3d4-000f-4000-8000-00000000000f",
+              "name": "route",
+              "value": "={{ $json.route }}",
+              "type": "string"
+            },
+            {
+              "id": "b1a2c3d4-0010-4000-8000-000000000010",
+              "name": "output_text",
+              "value": "={{ $json.answer || $json.message }}",
+              "type": "string"
+            },
+            {
+              "id": "b1a2c3d4-0013-4000-8000-000000000013",
+              "name": "missing_fields",
+              "value": "={{ $json.missing ? $json.missing.join(', ') : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b1a2c3d4-0011-4000-8000-000000000011",
+              "name": "research_status",
+              "value": "={{ $json.research ? $json.research.status : 'not_executed' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1a2c3d4-0012-4000-8000-000000000012",
+      "name": "直接回答或需要補資料",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [700, 420]
+    }
+  ],
+  "connections": {
+    "手動觸發": {
+      "main": [
+        [
+          {
+            "node": "設定任務內容",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "設定任務內容": {
+      "main": [
+        [
+          {
+            "node": "呼叫總機 /process",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "呼叫總機 /process": {
+      "main": [
+        [
+          {
+            "node": "是否進入五人法庭",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "是否進入五人法庭": {
+      "main": [
+        [
+          {
+            "node": "法庭結果摘要（待人工審核）",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "直接回答或需要補資料",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false,
+  "versionId": "b1a2c3d4-0013-4000-8000-000000000013",
+  "meta": {
+    "instanceId": "local-ai-agent-workflow-template"
+  },
+  "tags": []
+}

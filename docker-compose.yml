@@ -1,0 +1,185 @@
+# =====================================================================
+# local-ai-agent — Docker Compose 部署（本地推理 + 真人監看本地研究）
+#
+# 角色與層級：
+#   ollama           ▸ Layer 1 本地推論底座（單一主力模型，由硬體評估決定）
+#   open-webui       ▸ Layer 1 聊天介面
+#   orchestrator     ▸ Layer 2-5 本地 Orchestrator（Router/Executor/
+#                       Court Debate/Reflection/Proposal/Memory Append）
+#   research-gateway ▸ Layer 6 本地 Research Gateway（Playwright，零 API-Key，
+#                       真人監看 + 受控頻率擷取使用者授權 URL）
+#   postgres / n8n   ▸ 多代理人協作仲裁／自動化（本地、離線）
+#
+# 核心目標（100% 免費、零第三方付費／雲端 API-Key、資料高度隱私、可離網）：
+#   - 不使用任何付費 API-Key；網絡情報由本地瀏覽器自動化擷取，須真人監看。
+#   - research-gateway 不掛載 memory/system/projects 私人 Volume。
+#   - Ollama、Orchestrator、Memory 留在內部私有網絡（private_brain）。
+#   - 僅 research-gateway 對外連網擷取使用者授權網頁；預設 OFF 全離網。
+# =====================================================================
+
+networks:
+  default:
+    internal: false
+  private_brain:
+    internal: false
+
+volumes:
+  ollama_models:
+  open_webui_data:
+  n8n_data:
+  n8n_home:
+
+services:
+  # ---------- Layer 1 : 本地推論 ----------
+  ollama:
+    image: ollama/ollama:latest
+    container_name: local-ai-ollama
+    networks:
+      - private_brain
+    volumes:
+      - ollama_models:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    environment:
+      TZ: "Asia/Hong_Kong"
+      OLLAMA_HOST: "0.0.0.0:11434"
+      OLLAMA_DEBUG: "0"
+      GGML_LOG_LEVEL: "ERROR"
+      # 保留模型於 VRAM 15 分鐘，確保五人法庭連續角色切換無需反覆重載，閒置後自動釋放
+      OLLAMA_KEEP_ALIVE: "15m"
+      OLLAMA_CTX: "${OLLAMA_CTX:-8192}"
+    # 若使用 NVIDIA 顯示卡請保留以下 GPU 區塊；若為 Mac 或純 CPU 環境請將此 deploy 區塊註解
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  # ---------- Layer 1 : 聊天介面 ----------
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: local-ai-open-webui
+    networks:
+      - private_brain
+    volumes:
+      - open_webui_data:/app/backend/data
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      TZ: "Asia/Hong_Kong"
+      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://ollama:11434}"
+      WEBUI_NAME: "local-ai-agent"
+    restart: unless-stopped
+    depends_on:
+      - ollama
+
+  # ---------- Layer 2-5 : 本地 Orchestrator ----------
+  orchestrator:
+    build:
+      context: ./orchestrator
+    container_name: local-ai-orchestrator
+    networks:
+      - private_brain
+      - default
+    volumes:
+      # 加上 :ro 從容器底層強制唯讀，落實 CORE_RULE_002 安全邊界
+      - ./system:/app/system:ro
+      - ./memory:/app/memory
+      - ./debate:/app/debate
+      - ./proposals:/app/proposals
+    ports:
+      - "127.0.0.1:8091:8091"
+    command: python -u -m orchestrator.serve
+    environment:
+      TZ: "Asia/Hong_Kong"
+      PYTHONUNBUFFERED: "1"
+      PYTHONIOENCODING: "utf-8"
+      LANG: "C.UTF-8"
+      OLLAMA_BASE_URL: "http://ollama:11434"
+      OLLAMA_MAIN_MODEL: "${OLLAMA_MAIN_MODEL:-}"
+      OLLAMA_CTX: "${OLLAMA_CTX:-8192}"
+      OLLAMA_TEMPERATURE: "${OLLAMA_TEMPERATURE:-0.6}"
+      OLLAMA_REPEAT_PENALTY: "${OLLAMA_REPEAT_PENALTY:-1.12}"
+      WEB_SEARCH_MODE: "${WEB_SEARCH_MODE:-OFF}"
+      HUMAN_PRESENCE: "${HUMAN_PRESENCE:-false}"
+      GATEWAY_URL: "http://research-gateway:8090"
+      ORCHESTRATOR_PORT: "8091"
+      PERSONA_BASE: "/app/system/personas"
+      MEMORY_BASE: "/app/memory"
+      WEB_SEARCH_TIMEOUT_SECONDS: "${WEB_SEARCH_TIMEOUT_SECONDS:-45}"
+      WEB_SEARCH_MAX_RETRIES: "${WEB_SEARCH_MAX_RETRIES:-1}"
+    depends_on:
+      - ollama
+      - research-gateway
+    restart: unless-stopped
+
+  # ---------- Layer 6 : 本地 Research Gateway（零 API-Key，真人監看）----------
+  research-gateway:
+    build:
+      context: ./web-gateway
+    container_name: local-ai-research-gateway
+    networks:
+      - default
+    volumes:
+      - ./web:/app/web
+    ports:
+      - "127.0.0.1:8090:8090"
+    command: python /app/web-gateway/gateway.py
+    environment:
+      TZ: "Asia/Hong_Kong"
+      WEB_SEARCH_MODE: "${WEB_SEARCH_MODE:-OFF}"
+      HUMAN_PRESENCE: "${HUMAN_PRESENCE:-false}"
+      GATEWAY_PORT: "8090"
+      RESEARCH_CACHE_DIR: "${RESEARCH_CACHE_DIR:-/app/web/cache}"
+      WEB_SEARCH_MAX_REQUESTS_PER_MINUTE: "${WEB_SEARCH_MAX_REQUESTS_PER_MINUTE:-1}"
+      WEB_SEARCH_MAX_CONCURRENCY: "${WEB_SEARCH_MAX_CONCURRENCY:-1}"
+      WEB_SEARCH_TIMEOUT_SECONDS: "${WEB_SEARCH_TIMEOUT_SECONDS:-45}"
+      WEB_SEARCH_MAX_RETRIES: "${WEB_SEARCH_MAX_RETRIES:-1}"
+      WEB_SEARCH_CACHE_TTL_HOURS: "${WEB_SEARCH_CACHE_TTL_HOURS:-24}"
+    restart: unless-stopped
+
+  # ---------- n8n : 多代理人協作仲裁／自動化（本地、離線）----------
+  postgres:
+    image: postgres:16-alpine
+    container_name: local-ai-postgres
+    networks:
+      - private_brain
+    volumes:
+      - n8n_data:/var/lib/postgresql/data
+    environment:
+      TZ: "Asia/Hong_Kong"
+      POSTGRES_USER: "${N8N_DB_USER:-n8n}"
+      POSTGRES_PASSWORD: "${N8N_DB_PASSWORD:-n8n_local_secret}"
+      POSTGRES_DB: "${N8N_DB_NAME:-n8n}"
+    restart: unless-stopped
+
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: local-ai-n8n
+    networks:
+      - private_brain
+    volumes:
+      - n8n_home:/home/node/.n8n
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      TZ: "Asia/Hong_Kong"
+      GENERIC_TIMEZONE: "Asia/Hong_Kong"
+      N8N_HOST: "${N8N_HOST:-localhost}"
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: "http"
+      DB_TYPE: "postgresdb"
+      DB_POSTGRESDB_HOST: "postgres"
+      DB_POSTGRESDB_PORT: "5432"
+      DB_POSTGRESDB_DB: "${N8N_DB_NAME:-n8n}"
+      DB_POSTGRESDB_USER: "${N8N_DB_USER:-n8n}"
+      DB_POSTGRESDB_PASSWORD: "${N8N_DB_PASSWORD:-n8n_local_secret}"
+      EXECUTIONS_MODE: "regular"
+    depends_on:
+      - postgres
+      - ollama
+      - orchestrator
+    restart: unless-stopped

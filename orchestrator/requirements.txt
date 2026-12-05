@@ -1,0 +1,3 @@
+# Orchestrator 依賴說明
+# 採用 Python 標準庫（urllib / json / http.server），無第三方依賴。
+# 可選：如需結構化 YAML 讀取，可安裝 pyyaml。
